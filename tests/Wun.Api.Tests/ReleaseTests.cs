@@ -1,6 +1,10 @@
 using Jellyfin.Plugin.Wun;
 using Xunit;
 public class ReleaseTests {
+ [Fact] public void FutureOnlySeriesIsUpcoming(){Assert.Equal("Upcoming",ReleaseProjection.Series([new(new(2099,1,1),"Episode",null,1,1)],"ReturningSeries",new(2026,11,8)).State);}
+ [Fact] public void WeeklyAnimeWithPastAndFutureEpisodesIsAiring(){Assert.Equal("Airing",ReleaseProjection.Series([new(new(2026,11,1),"Episode",null,1,1),new(new(2026,11,15),"Episode",null,1,2)],"ReturningSeries",new(2026,11,8)).State);}
+ [Fact] public void OngoingWithoutDateAwaitsEpisodes(){Assert.Equal("AwaitingEpisodes",ReleaseProjection.Series([new(new(2026,11,1),"Episode",null,1,1)],"ReturningSeries",new(2026,11,8)).State);}
+ [Fact] public void EndedSeriesDoesNotAwaitEpisodes(){Assert.Equal("Released",ReleaseProjection.Series([new(new(2026,11,1),"Episode",null,1,1)],"Ended",new(2026,11,8)).State);}
  static readonly DateOnly Today=new(2026,11,8);
  [Fact] public void RegionalFutureWinsOverEarlierInternational(){var v=ReleaseProjection.Select([new(new(2026,10,1),"Cinema","US"),new(new(2026,11,26),"Cinema","BR")],"BR",Today);Assert.Equal("Upcoming",v.State);Assert.Equal(new DateOnly(2026,11,26),v.Next!.Date);}
  [Fact] public void FutureDigitalFollowsPastCinema(){var v=ReleaseProjection.Select([new(new(2026,10,1),"Cinema","BR"),new(new(2026,12,1),"Digital","BR")],"BR",Today);Assert.Equal("Digital",v.Next!.Type);}

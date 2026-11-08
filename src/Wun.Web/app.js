@@ -16,6 +16,8 @@
     Object.assign(words.pt,{episodeHere:'episódio no catálogo',openEpisode:'Abrir episódio',shownRequests:'pedidos exibidos',availableRequests:'disponíveis',finishedRequests:'finalizados'});
     Object.assign(words.en,{releaseFilter:'Release',upcoming:'Coming soon',releaseOrder:'Upcoming releases',releaseUndated:'No announced date',releaseUnavailable:'Release forecast temporarily unavailable',releaseReleased:'Released',Cinema:'Cinemas',Digital:'Digital',Physical:'Physical media',TV:'TV',Episode:'Episode',Premiere:'Premiere',International:'International release',Unknown:'Release',releaseCountry:'Country',releaseSource:'Forecast \u00b7 TMDb'});
     Object.assign(words.pt,{releaseFilter:'Lan\u00e7amento',upcoming:'Em breve',releaseOrder:'Pr\u00f3ximos lan\u00e7amentos',releaseUndated:'Sem data anunciada',releaseUnavailable:'Previs\u00e3o temporariamente indispon\u00edvel',releaseReleased:'Lan\u00e7ado',Cinema:'Cinemas',Digital:'Digital',Physical:'M\u00eddia f\u00edsica',TV:'TV',Episode:'Epis\u00f3dio',Premiere:'Pr\u00e9-estreia',International:'Lan\u00e7amento internacional',Unknown:'Lan\u00e7amento',releaseCountry:'Pa\u00eds',releaseSource:'Previs\u00e3o \u00b7 TMDb'});
+    Object.assign(words.en,{releaseAiring:'New episodes releasing',releaseWaiting:'Awaiting new episodes'});
+    Object.assign(words.pt,{releaseAiring:'Em lan\u00e7amento',releaseWaiting:'Aguardando novos epis\u00f3dios'});
     let releaseFilter='all';
     function releaseEventText(event){
         if(!event)return '';
@@ -25,7 +27,13 @@
     }
     function releaseNode(release,details=false){
         if(!release)return el('span');
-        const node=el('div',{class:'wun-release'},[el('span',{class:'material-icons','aria-hidden':'true'},['event']),el('span',{},[t(release.state==='Upcoming'?'upcoming':release.state==='Released'?'releaseReleased':release.state==='Unavailable'?'releaseUnavailable':'releaseUndated')+(release.next?' \u00b7 '+releaseEventText(release.next):'')])]);
+        const label=t(release.state==='Airing'?'releaseAiring':release.state==='AwaitingEpisodes'?'releaseWaiting':release.state==='Upcoming'?'upcoming':release.state==='Released'?'releaseReleased':release.state==='Unavailable'?'releaseUnavailable':'releaseUndated');
+        if(!details){
+            if(!['Upcoming','Airing','AwaitingEpisodes'].includes(release.state))return el('span');
+            const tip=label+(release.next?' \u00b7 '+releaseEventText(release.next):'');
+            return el('span',{class:'wun-release-badge',title:tip,'aria-label':tip},[el('span',{class:'material-icons','aria-hidden':'true'},[release.state==='Upcoming'?'event':'update']),label]);
+        }
+        const node=el('div',{class:'wun-release'},[el('span',{class:'material-icons','aria-hidden':'true'},['event']),el('span',{},[label+(release.next?' \u00b7 '+releaseEventText(release.next):'')])]);
         if(details){node.append(el('small',{},[t('releaseSource')]));for(const event of release.events||[])node.append(el('p',{},[releaseEventText(event)]));}
         return node;
     }

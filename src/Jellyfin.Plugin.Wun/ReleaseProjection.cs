@@ -11,6 +11,11 @@ public static class ReleaseProjection
   var next=candidates.FirstOrDefault(x=>x.Date>today);
   return new(next!=null?"Upcoming":candidates.Length>0?"Released":"Undated",next??candidates.LastOrDefault(),"TMDb",rows);
  }
+ public static ReleaseView Series(IEnumerable<ReleaseEvent> events,string? status,DateOnly today){
+  var view=Select(events,"",today);
+  var started=view.Events.Any(x=>x.Date<=today);
+  return view with{State=view.State=="Upcoming"&&started?"Airing":view.State=="Upcoming"?"Upcoming":status is "ReturningSeries" or "Returning Series" or "InProduction" or "In Production"?started?"AwaitingEpisodes":"Undated":view.State};
+ }
  public static ReleaseView Movie(object? movie,string configCountry){
   var events=new List<ReleaseEvent>();
   foreach(var region in NativeSchedule.Rows(NativeSchedule.Prop(movie,"ReleaseDates"),"Results"))
@@ -30,12 +35,13 @@ public static class ReleaseProjection
    var events=new List<ReleaseEvent>();
    foreach(var season in NativeSchedule.Rows(remote,"Seasons").Where(x=>selection.Season.HasValue?NativeSchedule.Num(x,"SeasonNumber")==selection.Season:NativeSchedule.Num(x,"SeasonNumber")>0).Take(40)){
     int sn=NativeSchedule.Num(season,"SeasonNumber");var detail=await schedule.Get(int.Parse(selection.TmdbId),sn,ct);
+    if(detail==null)return new("Unavailable",null,"TMDb",[]);
     foreach(var ep in NativeSchedule.Rows(detail,"Episodes")){
      int en=NativeSchedule.Num(ep,"EpisodeNumber");if(selection.Episode.HasValue&&selection.Episode!=en)continue;
      if(NativeSchedule.Date(ep,"AirDate") is {} date)events.Add(new(DateOnly.FromDateTime(date),"Episode",null,sn,en));
     }
    }
-   return Select(events,schedule.Country,DateOnly.FromDateTime(DateTime.UtcNow));
+   return Series(events,NativeSchedule.Prop(remote,"Status")?.ToString(),DateOnly.FromDateTime(DateTime.UtcNow));
   }catch(OperationCanceledException){throw;}catch{return new("Unavailable",null,"TMDb",[]);}
  }
 }

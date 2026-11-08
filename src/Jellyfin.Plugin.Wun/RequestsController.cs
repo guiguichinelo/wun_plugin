@@ -22,8 +22,8 @@ public sealed class RequestsController(RequestStore store,IMetadataAccess metada
   if(start<0||limit<1||limit>100||(decision.HasValue&&!Enum.IsDefined(decision.Value))||sort is not("newest" or "oldest" or "popular" or "release")||release is not("all" or "upcoming"))return BadRequest();
   Response.Headers.CacheControl="private, no-store";if(sort=="release"||release!="all"){
    var candidates=store.All().Where(c=>(!decision.HasValue||c.Decision==decision)&&(!mine||store.Participation(c.Id,Owner) is { } participation&&(participation.OwnRequest||participation.Supporting)));
-   var projected=new List<RequestView>();foreach(var card in candidates){var view=await Present(card,administrative,ct);if(view!=null&&(release!="upcoming"||view.Release?.State=="Upcoming"))projected.Add(view);}
-   IEnumerable<RequestView> ordered=sort=="release"?projected.OrderBy(c=>c.Release?.State=="Upcoming"?c.Release.Next?.Date:null,Comparer<DateOnly?>.Create((a,b)=>a.HasValue?b.HasValue?a.Value.CompareTo(b.Value):-1:b.HasValue?1:0)).ThenBy(c=>c.Id):sort=="popular"?projected.OrderByDescending(c=>c.SupportCount).ThenBy(c=>c.Id):sort=="oldest"?projected.OrderBy(c=>c.Id):projected.OrderByDescending(c=>c.Id);
+   var projected=new List<RequestView>();foreach(var card in candidates){var view=await Present(card,administrative,ct);if(view!=null&&(release!="upcoming"||view.Release?.State is "Upcoming" or "Airing"))projected.Add(view);}
+   IEnumerable<RequestView> ordered=sort=="release"?projected.OrderBy(c=>c.Release?.State is "Upcoming" or "Airing"?c.Release.Next?.Date:null,Comparer<DateOnly?>.Create((a,b)=>a.HasValue?b.HasValue?a.Value.CompareTo(b.Value):-1:b.HasValue?1:0)).ThenBy(c=>c.Id):sort=="popular"?projected.OrderByDescending(c=>c.SupportCount).ThenBy(c=>c.Id):sort=="oldest"?projected.OrderBy(c=>c.Id):projected.OrderByDescending(c=>c.Id);
    return Ok(new{Items=ordered.Skip(start).Take(limit),HasMore=start+limit<projected.Count,Start=start,Limit=limit});
   }
   var page=store.List(start,limit,decision:decision,participant:mine?Owner:null,sort:sort);var visible=new List<object>();
