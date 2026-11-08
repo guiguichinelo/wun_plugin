@@ -18,7 +18,7 @@ with sync_playwright() as p:
    window.ApiClient={getCurrentUserId:()=> 'fixture',getUrl:p=>p,getItems:async()=>({Items:[]}),ajax:async r=>{
     calls.push(r);if(r.url.endsWith('/me'))return {Administrator:false};
     if(r.url.includes('/search?'))return [{Kind:kind,TmdbId:'42',Title:'Fixture title'}];
-    if(r.url.includes('/details?'))return {Kind:kind,Overview:'A synopsis.',Year:2020,RuntimeMinutes:90,ProviderKnown:true,Complete:mode==='complete',CompleteReleased:mode==='complete',Ended:mode==='complete',Owned:mode==='complete'?2:1,Released:2,Expected:3,SelectedSeason:1,Seasons:[{Number:1,Expected:3}],Episodes:[{Number:1,Title:'One',Overview:'Episode synopsis',Available:true,Released:true,AirDate:'2020-01-01',ItemId:'abc'},{Number:2,Title:'Two',Available:mode==='complete',Released:true,AirDate:'2020-01-02'},{Number:3,Title:'Next',Available:false,Released:false,AirDate:'2099-01-01'}]};
+    if(r.url.includes('/details?'))return {Kind:kind,Overview:'A synopsis.',Year:2020,RuntimeMinutes:90,Release:{State:'Upcoming',Next:{Date:'2099-11-26',Type:'Cinema',Country:'BR'},Events:[],Source:'TMDb'},ProviderKnown:true,Complete:mode==='complete',CompleteReleased:mode==='complete',Ended:mode==='complete',Owned:mode==='complete'?2:1,Released:2,Expected:3,SelectedSeason:1,Seasons:[{Number:1,Expected:3}],Episodes:[{Number:1,Title:'One',Overview:'Episode synopsis',Available:true,Released:true,AirDate:'2020-01-01',ItemId:'abc'},{Number:2,Title:'Two',Available:mode==='complete',Released:true,AirDate:'2020-01-02'},{Number:3,Title:'Next',Available:false,Released:false,AirDate:'2099-01-01'}]};
     return {Items:[],HasMore:false};
    }};
   }""",mode)

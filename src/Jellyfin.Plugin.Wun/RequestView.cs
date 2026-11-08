@@ -7,6 +7,7 @@ public sealed record RequestView(long Id, Selection Selection, Decision Decision
     bool Monitor, long Revision, CatalogPresence Catalog, string? ImdbId, int? Year, string? ImageUrl,
     int SupportCount, bool Supporting, bool Following, bool OwnRequest, DateTimeOffset? Created)
 {
+    public ReleaseView? Release {get;init;}
     public bool Current {get;init;}
     public bool IsAnime { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public UserSummary? Requester { get; init; }

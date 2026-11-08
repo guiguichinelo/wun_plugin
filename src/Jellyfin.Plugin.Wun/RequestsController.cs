@@ -8,19 +8,25 @@ namespace Jellyfin.Plugin.Wun;
 public sealed record CreateBody(string Kind,string TmdbId,int? Season=null,int? Episode=null,bool ConfirmReopen=false);
 public sealed record DecideBody(long Revision,Decision Decision,string Message="",string InternalNote="",DateTimeOffset? ReviewAt=null,bool? Monitor=null);
 [ApiController][Authorize][ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)][Route("WUN/v1")]
-public sealed class RequestsController(RequestStore store,IMetadataAccess metadata,IUserAccess users,ICatalogLookup catalog,MaintenanceRunner? maintenance=null,AvailabilitySignal? availabilitySignal=null):ControllerBase
+public sealed class RequestsController(RequestStore store,IMetadataAccess metadata,IUserAccess users,ICatalogLookup catalog,MaintenanceRunner? maintenance=null,AvailabilitySignal? availabilitySignal=null,NativeSchedule? schedule=null):ControllerBase
 {
  readonly Dictionary<(long Id,bool Administrative),Task<RequestView?>> presentations=new();
  Guid Owner=>Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value,out var id)&&id!=Guid.Empty?id:throw new UnauthorizedAccessException();
  [HttpGet("me")]public object Me()=>new{Administrator=users.Administrator(Owner),PageSize=Plugin.Instance?.Configuration.PageSize??30,AdministratorOrder=Plugin.Instance?.Configuration.AdministratorOrder??"popular"};
  [Authorize(Policy=Policies.RequiresElevation)][HttpGet("admin/metrics")]public IActionResult Metrics()=>Ok(store.Metrics());
  [HttpGet("search")]public async Task<IActionResult> Search(string query,string kind="All",int? yearFrom=null,int? yearTo=null,string? genres=null,double? minRating=null,string obtained="any",CancellationToken ct=default){var filters=new SearchFilters(yearFrom,yearTo,genres,minRating,obtained);if(string.IsNullOrWhiteSpace(query)||query.Length<2||query.Length>150||!SearchRules.ValidKinds(kind)||!SearchRules.Valid(filters))return BadRequest();var cards=await metadata.Search(Owner,query,kind,ct,filters);var result=new List<SearchCard>();foreach(var card in cards){if(Enum.TryParse<MediaKind>(card.Kind,out var media)){var existing=store.FindSelection(new(media,card.TmdbId,card.Title));if(existing!=null){var participation=store.Participation(existing.Id,Owner);result.Add(card with{RequestId=existing.Id,SupportCount=participation.SupportCount,Supporting=participation.Supporting});continue;}}result.Add(card);}return Ok(result);}
- [HttpGet("requests")]public Task<IActionResult> List(int start=0,int limit=30,bool mine=true,Decision? decision=null,string sort="newest",CancellationToken ct=default)=>ListCards(start,limit,decision,sort,true,false,ct);
- [Authorize(Policy=Policies.RequiresElevation)][HttpGet("admin/requests")]public Task<IActionResult> AdminList(int start=0,int limit=30,Decision? decision=null,string sort="popular",CancellationToken ct=default)=>ListCards(start,limit,decision,sort,false,true,ct);
- async Task<IActionResult> ListCards(int start,int limit,Decision? decision,string sort,bool mine,bool administrative,CancellationToken ct)
+ [HttpGet("requests")]public Task<IActionResult> List(int start=0,int limit=30,bool mine=true,Decision? decision=null,string sort="newest",CancellationToken ct=default,string release="all")=>ListCards(start,limit,decision,sort,true,false,ct,release);
+ [Authorize(Policy=Policies.RequiresElevation)][HttpGet("admin/requests")]public Task<IActionResult> AdminList(int start=0,int limit=30,Decision? decision=null,string sort="popular",CancellationToken ct=default,string release="all")=>ListCards(start,limit,decision,sort,false,true,ct,release);
+ async Task<IActionResult> ListCards(int start,int limit,Decision? decision,string sort,bool mine,bool administrative,CancellationToken ct,string release="all")
  {
-  if(start<0||limit<1||limit>100||(decision.HasValue&&!Enum.IsDefined(decision.Value))||sort is not("newest" or "oldest" or "popular"))return BadRequest();
-  Response.Headers.CacheControl="private, no-store";var page=store.List(start,limit,decision:decision,participant:mine?Owner:null,sort:sort);var visible=new List<object>();
+  if(start<0||limit<1||limit>100||(decision.HasValue&&!Enum.IsDefined(decision.Value))||sort is not("newest" or "oldest" or "popular" or "release")||release is not("all" or "upcoming"))return BadRequest();
+  Response.Headers.CacheControl="private, no-store";if(sort=="release"||release!="all"){
+   var candidates=store.All().Where(c=>(!decision.HasValue||c.Decision==decision)&&(!mine||store.Participation(c.Id,Owner) is { } participation&&(participation.OwnRequest||participation.Supporting)));
+   var projected=new List<RequestView>();foreach(var card in candidates){var view=await Present(card,administrative,ct);if(view!=null&&(release!="upcoming"||view.Release?.State=="Upcoming"))projected.Add(view);}
+   IEnumerable<RequestView> ordered=sort=="release"?projected.OrderBy(c=>c.Release?.State=="Upcoming"?c.Release.Next?.Date:null,Comparer<DateOnly?>.Create((a,b)=>a.HasValue?b.HasValue?a.Value.CompareTo(b.Value):-1:b.HasValue?1:0)).ThenBy(c=>c.Id):sort=="popular"?projected.OrderByDescending(c=>c.SupportCount).ThenBy(c=>c.Id):sort=="oldest"?projected.OrderBy(c=>c.Id):projected.OrderByDescending(c=>c.Id);
+   return Ok(new{Items=ordered.Skip(start).Take(limit),HasMore=start+limit<projected.Count,Start=start,Limit=limit});
+  }
+  var page=store.List(start,limit,decision:decision,participant:mine?Owner:null,sort:sort);var visible=new List<object>();
   foreach(var card in page.Items){var projection=await Present(card,administrative,ct);if(projection!=null)visible.Add(projection);}
   return Ok(new{Items=visible,HasMore=start+limit<page.Total,Start=start,Limit=limit});
  }
@@ -45,7 +51,7 @@ var existed=store.FindSelection(selection)!=null;var card=store.Create(Owner,sel
   var state=presence.Obtained?(card.Selection.Kind==MediaKind.Movie||card.Selection.Episode.HasValue?Availability.Available:Availability.Partial):Availability.Absent;
   CoverageObservation? coverage=null;if(maintenance!=null){try{coverage=await maintenance.Inspect(card,ct,Owner);if(coverage.Known)state=coverage.Complete?Availability.Available:presence.Obtained?Availability.Partial:Availability.Absent;}catch(Exception e)when(e is not OperationCanceledException){}}
   item.ProviderIds.TryGetValue("Imdb",out var imdb);var activity=store.Participation(card.Id,Owner);
-  var result=new RequestView(card.Id,card.Selection,card.Decision,state,card.Monitor,card.Revision,presence,SearchRules.ImdbId(imdb),item.ProductionYear,await metadata.Poster(Owner,card.Selection.Kind.ToString(),card.Selection.TmdbId,ct),activity.SupportCount,activity.Supporting,activity.Following,activity.OwnRequest,activity.Created){Current=coverage?.Current??false,IsAnime=SearchRules.IsAnime(item.Genres,item.Tags,item.ProductionLocations)};
+  var result=new RequestView(card.Id,card.Selection,card.Decision,state,card.Monitor,card.Revision,presence,SearchRules.ImdbId(imdb),item.ProductionYear,await metadata.Poster(Owner,card.Selection.Kind.ToString(),card.Selection.TmdbId,ct),activity.SupportCount,activity.Supporting,activity.Following,activity.OwnRequest,activity.Created){Release=schedule==null?null:await ReleaseProjection.Load(schedule,card.Selection,ct),Current=coverage?.Current??false,IsAnime=SearchRules.IsAnime(item.Genres,item.Tags,item.ProductionLocations)};
   if(administrative){var data=store.Administrative(card.Id);result=result with{Requester=data.Requester.HasValue?users.Summary(data.Requester.Value):null,RequesterKnown=data.Requester.HasValue,Supporters=data.Supporters.Select(id=>users.Summary(id)).OfType<UserSummary>().ToArray(),LastDecision=data.LastDecision};}
   return result;
  }

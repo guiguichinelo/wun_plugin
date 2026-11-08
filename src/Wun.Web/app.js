@@ -14,6 +14,21 @@
     Object.assign(words.pt,{refresh:'Atualizar',changeDecision:'Alterar decis\u00e3o',reopen:'Reabrir',decisionSaved:'Decis\u00e3o salva.',unreadGroup:'N\u00e3o lidas',readGroup:'Lidas'});
     Object.assign(words.en,{episodeHere:'episode in the catalog',openEpisode:'Open episode',shownRequests:'requests shown',availableRequests:'available',finishedRequests:'completed'});
     Object.assign(words.pt,{episodeHere:'episódio no catálogo',openEpisode:'Abrir episódio',shownRequests:'pedidos exibidos',availableRequests:'disponíveis',finishedRequests:'finalizados'});
+    Object.assign(words.en,{releaseFilter:'Release',upcoming:'Coming soon',releaseOrder:'Upcoming releases',releaseUndated:'No announced date',releaseUnavailable:'Release forecast temporarily unavailable',releaseReleased:'Released',Cinema:'Cinemas',Digital:'Digital',Physical:'Physical media',TV:'TV',Episode:'Episode',Premiere:'Premiere',International:'International release',Unknown:'Release',releaseCountry:'Country',releaseSource:'Forecast \u00b7 TMDb'});
+    Object.assign(words.pt,{releaseFilter:'Lan\u00e7amento',upcoming:'Em breve',releaseOrder:'Pr\u00f3ximos lan\u00e7amentos',releaseUndated:'Sem data anunciada',releaseUnavailable:'Previs\u00e3o temporariamente indispon\u00edvel',releaseReleased:'Lan\u00e7ado',Cinema:'Cinemas',Digital:'Digital',Physical:'M\u00eddia f\u00edsica',TV:'TV',Episode:'Epis\u00f3dio',Premiere:'Pr\u00e9-estreia',International:'Lan\u00e7amento internacional',Unknown:'Lan\u00e7amento',releaseCountry:'Pa\u00eds',releaseSource:'Previs\u00e3o \u00b7 TMDb'});
+    let releaseFilter='all';
+    function releaseEventText(event){
+        if(!event)return '';
+        const date=new Date(event.date+'T12:00:00Z');
+        let country='';try{if(event.country)country=new Intl.DisplayNames([document.documentElement.lang||'en'],{type:'region'}).of(event.country);}catch{country=event.country||'';}
+        return [t(event.type),country,event.season!=null?'S'+event.season+'E'+event.episode:null,new Intl.DateTimeFormat(document.documentElement.lang||'en',{dateStyle:'medium',timeZone:'UTC'}).format(date)].filter(Boolean).join(' \u00b7 ');
+    }
+    function releaseNode(release,details=false){
+        if(!release)return el('span');
+        const node=el('div',{class:'wun-release'},[el('span',{class:'material-icons','aria-hidden':'true'},['event']),el('span',{},[t(release.state==='Upcoming'?'upcoming':release.state==='Released'?'releaseReleased':release.state==='Unavailable'?'releaseUnavailable':'releaseUndated')+(release.next?' \u00b7 '+releaseEventText(release.next):'')])]);
+        if(details){node.append(el('small',{},[t('releaseSource')]));for(const event of release.events||[])node.append(el('p',{},[releaseEventText(event)]));}
+        return node;
+    }
     let root, owner, active=false, administrator=false, tab='mine', start=0, filter='', ticket=0, sortOrder='popular', pageSize=30, noticeRead=false;
     let listFilters={admin:'',mine:''}, savedTitle=null;
     function ownTitle(){if(savedTitle===null)savedTitle=document.title;if(document.title!==t('title'))document.title=t('title');}
@@ -124,13 +139,14 @@
                 status(notices.length?'':t('empty'));return;
             }
             filter=listFilters[tab]??'';
-            const query=new URLSearchParams({start,limit:pageSize,sort:sortOrder});if(filter!=='')query.set('decision',filter);
+            const query=new URLSearchParams({start,limit:pageSize,sort:sortOrder,release:releaseFilter});if(filter!=='')query.set('decision',filter);
             const result=await api((tab==='admin'?'admin/':'')+'requests?'+query);if(!live(id))return;clear();
             const states=select([['',t('every')],...decisions.map((x,i)=>[String(i),t(x)])],filter);
             states.addEventListener('change',()=>{filter=listFilters[tab]=states.value;start=0;render();});
-            const ordering=select([['popular',t('popular')],['newest',t('newest')],['oldest',t('oldest')]],sortOrder);
+            const ordering=select([['release',t('releaseOrder')],['popular',t('popular')],['newest',t('newest')],['oldest',t('oldest')]],sortOrder);
             ordering.addEventListener('change',()=>{sortOrder=ordering.value;start=0;render();});
-            content.append(el('div',{class:'wun-list-filters'},[field(t('decision'),states),field(t('sort'),ordering),button(t('refresh'),()=>render())]));
+            const releases=select([['all',t('any')],['upcoming',t('upcoming')]],releaseFilter);releases.addEventListener('change',()=>{releaseFilter=releases.value;start=0;render();});
+            content.append(el('div',{class:'wun-list-filters'},[field(t('releaseFilter'),releases),field(t('decision'),states),field(t('sort'),ordering),button(t('refresh'),()=>render())]));
             const rows=el('div',{class:'wun-rows'});appendRequestGroups(rows,result.items);content.append(rows);
             appendPager(content,result.hasMore);
             if(!result.items.length){
@@ -193,6 +209,7 @@
         body.append(el('p',{class:'wun-request-interest'},[String(card.supportCount||0)+' '+t(card.supportCount===1?'interest':'interests')+(card.ownRequest?' · '+t('own'):'')]));if(card.created)body.append(el('p',{class:'wun-request-date'},[dateText(card.created)]));
         if(manage){if(card.requester)body.append(el('div',{class:'wun-requester'},[el('span',{},[t('requester')+': ']),personNode(card.requester)]));else body.append(el('p',{class:'wun-legacy-owner'},[t(card.requesterKnown?'unknownUser':'unknownRequester')]));if(card.supporters?.length)body.append(el('div',{class:'wun-supporters'},[el('span',{},[t('supporters')+': ']),...card.supporters.map(personNode)]));}
         if(card.catalog?.obtained){body.append(presenceNode(card));const open=catalogButton(card);if(open)body.append(open);}
+        body.append(releaseNode(card.release));
         if(card.monitor)body.append(el('p',{},[t('continuous')]));
         const support=button(t(card.supporting?'supported':'support'),()=>run(async()=>{await toggleSupport(card.id,!card.supporting);await render();}));support.setAttribute('aria-pressed',String(!!card.supporting));support.prepend(el('span',{class:'material-icons','aria-hidden':'true'},['thumb_up']));
         const actions=el('div',{class:'wun-actions'},[support,...(manage?[]:[button(t(card.following?'unfollow':'follow'),()=>run(async()=>{await api('requests/'+card.id+'/follow?enabled='+!card.following,'PUT',{});await render();}))]),button(t('history'),()=>showHistory(card))]);
@@ -290,7 +307,7 @@
                 if(result){result.querySelector('.wun-presence')?.replaceWith(presenceNode(card));
                     if(data.complete){result.querySelector('.wun-cover-status')?.classList.remove('wun-cover-partial');const icon=result.querySelector('.wun-cover-status .material-icons');if(icon)icon.textContent='check_circle';for(const b of result.querySelectorAll('.wun-actions button'))if(b.textContent.trim()===t('requestEpisodes'))b.hidden=true;}
                 }
-                content.replaceChildren();content.append(el('p',{class:'wun-synopsis'},[data.overview||'']));
+                content.replaceChildren();content.append(releaseNode(data.release,true),el('p',{class:'wun-synopsis'},[data.overview||'']));
                 if(card.kind!=='Series'){
                     content.append(el('p',{},[[data.year,data.runtimeMinutes?data.runtimeMinutes+' min':null].filter(Boolean).join(' · ')]));
                     const open=catalogButton(card);if(open)content.append(open);else content.append(button(t('request'),()=>request(card)));return;

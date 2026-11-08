@@ -27,6 +27,7 @@ public sealed class NativeSchedule(IServiceProvider services,IServerConfiguratio
  private readonly BoundedAsyncCache<object?> cache=new(200);
  private readonly SemaphoreSlim gate=new(3);
  private Type? clientType;
+ public string Country=>config.Configuration.MetadataCountryCode??"";
  public Task<object?> Get(int id,int? season,CancellationToken ct,string kind="Series")
  {
   var language=config.Configuration.PreferredMetadataLanguage;var country=config.Configuration.MetadataCountryCode;
@@ -44,7 +45,14 @@ public sealed class NativeSchedule(IServiceProvider services,IServerConfiguratio
    var args=new List<object?>{id};if(season.HasValue)args.Add(season.Value);
    args.AddRange([language,null,country,ct]);
    var task=(Task)method.Invoke(client,args.ToArray())!;await task;
-   return task.GetType().GetProperty("Result")?.GetValue(task);
+   var result=task.GetType().GetProperty("Result")?.GetValue(task);
+   if(kind=="Movie"&&result!=null&&Prop(result,"ReleaseDates")==null){
+    // Compatibility adapter: reuse the provider's initialized client; never extract credentials.
+    var transport=type.GetField("_tmDbClient",BindingFlags.Instance|BindingFlags.NonPublic)?.GetValue(client);
+    var datesMethod=transport?.GetType().GetMethods().FirstOrDefault(m=>m.Name=="GetMovieReleaseDatesAsync"&&m.GetParameters().Length==2);
+    if(datesMethod!=null){var datesTask=(Task)datesMethod.Invoke(transport,[id,ct])!;await datesTask;result.GetType().GetProperty("ReleaseDates")?.SetValue(result,datesTask.GetType().GetProperty("Result")?.GetValue(datesTask));}
+   }
+   return result;
   }finally{gate.Release();}
  }
  public void Dispose(){cache.Dispose();gate.Dispose();}
@@ -77,7 +85,7 @@ public sealed class TitleDetailsController(IMetadataAccess metadata,ICatalogLook
   var presence=catalog.Find(owner,kind,item.ProviderIds);
   if(kind=="Movie"){
    object? movie=null;try{movie=await schedule.Get(number,null,ct,"Movie");}catch(Exception ex)when(ex is not OperationCanceledException){}
-   return Ok(new{Title=item.Name,item.Overview,Kind=kind,ImageUrl=NativeSchedule.Poster(movie),Catalog=presence,Year=item.ProductionYear,RuntimeMinutes=item.RunTimeTicks/TimeSpan.TicksPerMinute});
+   return Ok(new{Title=item.Name,item.Overview,Kind=kind,ImageUrl=NativeSchedule.Poster(movie),Catalog=presence,Year=item.ProductionYear,RuntimeMinutes=item.RunTimeTicks/TimeSpan.TicksPerMinute,Release=ReleaseProjection.Movie(movie,configCountry: schedule.Country)});
   }
   var user=users.GetUserById(owner)??throw new UnauthorizedAccessException();
   var owned=presence.ItemId.HasValue?library.GetItemsResult(new InternalItemsQuery{User=user,AncestorIds=[presence.ItemId.Value],Recursive=true,IncludeItemTypes=[BaseItemKind.Episode],IsVirtualItem=false,EnableTotalRecordCount=false}).Items.Where(e=>e.IsVisibleStandalone(user)&&!string.IsNullOrWhiteSpace(e.Path)).ToArray():[];
@@ -99,7 +107,8 @@ public sealed class TitleDetailsController(IMetadataAccess metadata,ICatalogLook
   }
   var status=NativeSchedule.Prop(remote,"Status")?.ToString()??"Unknown";
   var ended=status is "Ended" or "Canceled";
+  var release=await ReleaseProjection.Load(schedule,new(global::Wun.Core.MediaKind.Series,tmdbId,item.Name,season),ct);
   var coverage=TitleCoverage.Evaluate(expectedMain,releasedMain,index,known,ended);
-  return Ok(new{Title=item.Name,item.Overview,Kind=kind,ImageUrl=NativeSchedule.Poster(remote),Year=item.ProductionYear,Status=status,Ended=ended,Catalog=presence,ProviderKnown=known,CompleteReleased=coverage.Released,Complete=coverage.Complete,Owned=releasedMain.Count(index.ContainsKey),Released=releasedMain.Count,Expected=expectedMain.Count,Future=future,SelectedSeason=selected,Seasons=seasons.Select(s=>new{Number=NativeSchedule.Num(s,"SeasonNumber"),Title=NativeSchedule.Prop(s,"Name"),ImageUrl=NativeSchedule.Poster(s),Expected=NativeSchedule.Num(s,"EpisodeCount")}),Episodes=episodes});
+  return Ok(new{Title=item.Name,item.Overview,Kind=kind,ImageUrl=NativeSchedule.Poster(remote),Year=item.ProductionYear,Status=status,Release=release,Ended=ended,Catalog=presence,ProviderKnown=known,CompleteReleased=coverage.Released,Complete=coverage.Complete,Owned=releasedMain.Count(index.ContainsKey),Released=releasedMain.Count,Expected=expectedMain.Count,Future=future,SelectedSeason=selected,Seasons=seasons.Select(s=>new{Number=NativeSchedule.Num(s,"SeasonNumber"),Title=NativeSchedule.Prop(s,"Name"),ImageUrl=NativeSchedule.Poster(s),Expected=NativeSchedule.Num(s,"EpisodeCount")}),Episodes=episodes});
  }
 }
