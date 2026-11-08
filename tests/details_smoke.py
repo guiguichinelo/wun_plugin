@@ -28,6 +28,8 @@ with sync_playwright() as p:
   page.get_by_role('button',name='Details',exact=True).click();modal=page.locator('.wun-details');modal.get_by_text('A synopsis.',exact=True).wait_for()
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
   assert modal.locator('.wun-title-cover img').count()==1
+  assert 'Coming soon' in modal.locator('.wun-release').inner_text()
+  assert '2099' in modal.locator('.wun-release').inner_text()
   if mode=='movie':assert modal.get_by_text('2020 · 90 min',exact=True).is_visible()
   else:
    assert modal.locator('.wun-episode').count()==3
