@@ -18,6 +18,9 @@
     Object.assign(words.pt,{releaseFilter:'Lan\u00e7amento',upcoming:'Em breve',releaseOrder:'Pr\u00f3ximos lan\u00e7amentos',releaseUndated:'Sem data anunciada',releaseUnavailable:'Previs\u00e3o temporariamente indispon\u00edvel',releaseReleased:'Lan\u00e7ado',Cinema:'Cinemas',Digital:'Digital',Physical:'M\u00eddia f\u00edsica',TV:'TV',Episode:'Epis\u00f3dio',Premiere:'Pr\u00e9-estreia',International:'Lan\u00e7amento internacional',Unknown:'Lan\u00e7amento',releaseCountry:'Pa\u00eds',releaseSource:'Previs\u00e3o \u00b7 TMDb'});
     Object.assign(words.en,{releaseAiring:'New episodes releasing',releaseWaiting:'Awaiting new episodes'});
     Object.assign(words.pt,{releaseAiring:'Em lan\u00e7amento',releaseWaiting:'Aguardando novos epis\u00f3dios'});
+    const productionLabels={InProduction:'production',PostProduction:'postProduction',Planned:'plannedProduction',ProductionCanceled:'productionCanceled',Ended:'productionEnded',DigitalUpcoming:'digitalUpcoming'};
+    Object.assign(words.en,{production:'In production',postProduction:'Post-production',plannedProduction:'Planned',productionCanceled:'Production canceled',productionEnded:'Ended',digitalUpcoming:'Digital release soon',releaseUndated:'No forecast',productionHint:'Release date not announced. Status reported by TMDb.',historicalDates:'Dates below are provider records; the production status takes precedence.'});
+    Object.assign(words.pt,{production:'Em produ\u00e7\u00e3o',postProduction:'P\u00f3s-produ\u00e7\u00e3o',plannedProduction:'Planejado',productionCanceled:'Produ\u00e7\u00e3o cancelada',productionEnded:'Encerrada',digitalUpcoming:'Digital em breve',releaseUndated:'Sem previs\u00e3o',productionHint:'Lan\u00e7amento ainda sem data anunciada. Situa\u00e7\u00e3o informada pelo TMDb.',historicalDates:'As datas abaixo s\u00e3o registros do provedor; prevalece a situa\u00e7\u00e3o da produ\u00e7\u00e3o.'});
     let releaseFilter='all';
     function releaseEventText(event){
         if(!event)return '';
@@ -27,14 +30,14 @@
     }
     function releaseNode(release,details=false){
         if(!release)return el('span');
-        const label=t(release.state==='Airing'?'releaseAiring':release.state==='AwaitingEpisodes'?'releaseWaiting':release.state==='Upcoming'?'upcoming':release.state==='Released'?'releaseReleased':release.state==='Unavailable'?'releaseUnavailable':'releaseUndated');
+        const label=t(productionLabels[release.state]||(release.state==='Airing'?'releaseAiring':release.state==='AwaitingEpisodes'?'releaseWaiting':release.state==='Upcoming'?'upcoming':release.state==='Released'?'releaseReleased':release.state==='Unavailable'?'releaseUnavailable':'releaseUndated'));
         if(!details){
-            if(!['Upcoming','Airing','AwaitingEpisodes'].includes(release.state))return el('span');
-            const tip=label+(release.next?' \u00b7 '+releaseEventText(release.next):'');
+            if(release.state==='Released')return el('span');
+            const tip=label+(release.next?' \u00b7 '+releaseEventText(release.next):release.state==='InProduction'?' \u00b7 '+t('productionHint'):' \u00b7 TMDb');
             return el('span',{class:'wun-release-badge',title:tip,'aria-label':tip},[el('span',{class:'material-icons','aria-hidden':'true'},[release.state==='Upcoming'?'event':'update']),label]);
         }
         const node=el('div',{class:'wun-release'},[el('span',{class:'material-icons','aria-hidden':'true'},['event']),el('span',{},[label+(release.next?' \u00b7 '+releaseEventText(release.next):'')])]);
-        if(details){node.append(el('small',{},[t('releaseSource')]));for(const event of release.events||[])node.append(el('p',{},[releaseEventText(event)]));}
+        if(details){node.append(el('small',{},[t('releaseSource')]));if(['ProductionCanceled','Ended'].includes(release.state)&&release.events?.length)node.append(el('p',{},[t('historicalDates')]));for(const event of release.events||[])node.append(el('p',{},[releaseEventText(event)]));}
         return node;
     }
     let root, owner, active=false, administrator=false, tab='mine', start=0, filter='', ticket=0, sortOrder='popular', pageSize=30, noticeRead=false;
@@ -177,7 +180,7 @@
         const card=notice.request,node=el('article',{class:'wun-row wun-notice'+(notice.read?'':' wun-unread')});
         if(card)node.append(coverNode(card));const body=el('div',{class:'wun-request-body'});
         body.append(el('p',{class:'wun-notice-event'},[(notice.event==='request'?t('requested'):t(String(notice.event).toLowerCase()))+' · '+t(notice.read?'readNotice':'unread')]));
-        if(card){body.append(el('h2',{},[card.selection.title]),requestMeta(card));}
+        if(card){body.append(el('h2',{},[card.selection.title]),requestMeta(card),releaseNode(card.release));}
         if(notice.message)body.append(el('p',{class:'wun-notice-message'},[notice.message]));
         if(notice.actor)body.append(personNode(notice.actor));body.append(el('p',{class:'wun-request-date'},[dateText(notice.created)]));
         const actions=el('div',{class:'wun-actions'},[button(t('openRequest'),()=>openRequest(notice.requestId))]);
@@ -262,7 +265,7 @@
                 if(card.requestId){const vote=button(t(card.supporting?'supported':'support'),()=>run(async()=>{const actor=owner;const response=await toggleSupport(card.requestId,!card.supporting);if(!live()||owner!==actor)return;card.supporting=response.supporting;card.supportCount=response.supportCount;draw(searchState.cards);status(t('saved'));}));vote.setAttribute('aria-pressed',String(!!card.supporting));actions.append(vote);}
                 else if(!card.catalog?.obtained||card.kind==='Series')actions.append(button(t(card.catalog?.obtained?'requestEpisodes':'request'),()=>card.kind==='Series'?showDetails(card):request(card)));
                 const meta=el('div',{class:'wun-result-meta'},[el('span',{class:'wun-type'},[t(card.kind==='Series'?'seriesSingle':'movieSingle')]),...(card.isAnime?[el('span',{class:'wun-type'},[t('anime')])]:[]),...(card.year?[el('span',{},[String(card.year)])]:[]),...(card.rating>0?[el('span',{},['★ '+new Intl.NumberFormat(document.documentElement.lang||'en',{minimumFractionDigits:1,maximumFractionDigits:1}).format(card.rating)])]:[])]);
-                const body=el('div',{class:'wun-result-body'},[titleNode(card.title,card.imdbId),meta,el('p',{class:'wun-result-genres'},[(card.genres||[]).join(' · ')]),...(card.catalog?[presenceNode(card)]:[]),actions]);
+                const body=el('div',{class:'wun-result-body'},[titleNode(card.title,card.imdbId),meta,releaseNode(card.release),el('p',{class:'wun-result-genres'},[(card.genres||[]).join(' · ')]),...(card.catalog?[presenceNode(card)]:[]),actions]);
                 const row=el('article',{class:'wun-row'+(card.catalog?.obtained?' wun-available':'')},[body]);
                 row.dataset.wunTitle=card.kind+':'+card.tmdbId;
                 const cover=el('div',{class:'wun-cover-wrap'});

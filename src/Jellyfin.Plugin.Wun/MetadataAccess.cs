@@ -11,6 +11,7 @@ using System.Collections.Concurrent;
 namespace Jellyfin.Plugin.Wun;
 public sealed record SearchCard(string Kind,string TmdbId,string Title,int? Year,string? ImageUrl=null,string? ImdbId=null,string[]? Genres=null,float? Rating=null,CatalogPresence? Catalog=null,bool IsAnime=false,string? BackdropUrl=null)
 {
+ public ReleaseView? Release {get;init;}
  public long? RequestId {get;init;}
  public int SupportCount {get;init;}
  public bool Supporting {get;init;}
