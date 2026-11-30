@@ -4,17 +4,39 @@ using MediaBrowser.Controller.Library;
 using MediaBrowser.Common.Api;
 using Jellyfin.Data.Enums;
 using Wun.Core;
+using System.Collections.Concurrent;
 namespace Jellyfin.Plugin.Wun;
 public sealed record CreateBody(string Kind,string TmdbId,int? Season=null,int? Episode=null,bool ConfirmReopen=false);
 public sealed record DecideBody(long Revision,Decision Decision,string Message="",string InternalNote="",DateTimeOffset? ReviewAt=null,bool? Monitor=null);
 [ApiController][Authorize][ResponseCache(NoStore=true,Location=ResponseCacheLocation.None)][Route("WUN/v1")]
 public sealed class RequestsController(RequestStore store,IMetadataAccess metadata,IUserAccess users,ICatalogLookup catalog,MaintenanceRunner? maintenance=null,AvailabilitySignal? availabilitySignal=null,NativeSchedule? schedule=null):ControllerBase
 {
- readonly Dictionary<(long Id,bool Administrative),Task<RequestView?>> presentations=new();
+ readonly ConcurrentDictionary<(long Id,bool Administrative),Lazy<Task<RequestView?>>> presentations=new();
  Guid Owner=>Guid.TryParse(User.FindFirst("Jellyfin-UserId")?.Value,out var id)&&id!=Guid.Empty?id:throw new UnauthorizedAccessException();
  [HttpGet("me")]public object Me()=>new{Administrator=users.Administrator(Owner),PageSize=Plugin.Instance?.Configuration.PageSize??30,AdministratorOrder=Plugin.Instance?.Configuration.AdministratorOrder??"popular"};
  [Authorize(Policy=Policies.RequiresElevation)][HttpGet("admin/metrics")]public IActionResult Metrics()=>Ok(store.Metrics());
- [HttpGet("search")]public async Task<IActionResult> Search(string query,string kind="All",int? yearFrom=null,int? yearTo=null,string? genres=null,double? minRating=null,string obtained="any",CancellationToken ct=default){var filters=new SearchFilters(yearFrom,yearTo,genres,minRating,obtained);if(string.IsNullOrWhiteSpace(query)||query.Length<2||query.Length>150||!SearchRules.ValidKinds(kind)||!SearchRules.Valid(filters))return BadRequest();var cards=await metadata.Search(Owner,query,kind,ct,filters);var result=new List<SearchCard>();foreach(var original in cards){var card=schedule==null?original:original with{Release=await ReleaseProjection.LoadSummary(schedule,original.Kind,original.TmdbId,ct)};if(Enum.TryParse<MediaKind>(card.Kind,out var media)){var existing=store.FindSelection(new(media,card.TmdbId,card.Title));if(existing!=null){var participation=store.Participation(existing.Id,Owner);result.Add(card with{RequestId=existing.Id,SupportCount=participation.SupportCount,Supporting=participation.Supporting});continue;}}result.Add(card);}return Ok(result);}
+ RequestScopeView[] Scopes(MediaKind kind,string tmdbId)=>store.ForTitle(kind,tmdbId).Select(card=>{var activity=store.Participation(card.Id,Owner);return new RequestScopeView(card.Id,card.Selection.Season,card.Selection.Episode,card.Decision,activity.SupportCount,activity.Supporting);}).ToArray();
+ [HttpGet("request-scopes")]public async Task<IActionResult> RequestScopes(string kind,string tmdbId,CancellationToken ct)
+ {
+  if(!Enum.TryParse<MediaKind>(kind,out var media)||!Enum.IsDefined(media))return BadRequest();
+  try{new Selection(media,tmdbId,"lookup").Validate();}catch(ArgumentException){return BadRequest();}
+  if(await metadata.Resolve(Owner,media.ToString(),tmdbId,ct)==null)return NotFound();
+  return Ok(Scopes(media,tmdbId));
+ }
+ [HttpGet("search")]public async Task<IActionResult> Search(string query,string kind="All",int? yearFrom=null,int? yearTo=null,string? genres=null,double? minRating=null,string obtained="any",CancellationToken ct=default)
+ {
+  var filters=new SearchFilters(yearFrom,yearTo,genres,minRating,obtained);if(string.IsNullOrWhiteSpace(query)||query.Length<2||query.Length>150||!SearchRules.ValidKinds(kind)||!SearchRules.Valid(filters))return BadRequest();
+  var cards=await metadata.Search(Owner,query,kind,ct,filters);var result=new List<SearchCard>();
+  foreach(var original in cards){
+   var card=schedule==null?original:original with{Release=await ReleaseProjection.LoadSummary(schedule,original.Kind,original.TmdbId,ct)};
+   if(Enum.TryParse<MediaKind>(card.Kind,out var media)){
+    var scopes=Scopes(media,card.TmdbId);var whole=scopes.FirstOrDefault(s=>s.Season==null&&s.Episode==null);
+    card=card with{Requests=scopes,RequestId=whole?.Id,SupportCount=whole?.SupportCount??0,Supporting=whole?.Supporting??false};
+   }
+   result.Add(card);
+  }
+  return Ok(result);
+ }
  [HttpGet("requests")]public Task<IActionResult> List(int start=0,int limit=30,bool mine=true,Decision? decision=null,string sort="newest",CancellationToken ct=default,string release="all")=>ListCards(start,limit,decision,sort,true,false,ct,release);
  [Authorize(Policy=Policies.RequiresElevation)][HttpGet("admin/requests")]public Task<IActionResult> AdminList(int start=0,int limit=30,Decision? decision=null,string sort="popular",CancellationToken ct=default,string release="all")=>ListCards(start,limit,decision,sort,false,true,ct,release);
  async Task<IActionResult> ListCards(int start,int limit,Decision? decision,string sort,bool mine,bool administrative,CancellationToken ct,string release="all")
@@ -27,7 +49,9 @@ public sealed class RequestsController(RequestStore store,IMetadataAccess metada
    return Ok(new{Items=ordered.Skip(start).Take(limit),HasMore=start+limit<projected.Count,Start=start,Limit=limit});
   }
   var page=store.List(start,limit,decision:decision,participant:mine?Owner:null,sort:sort);var visible=new List<object>();
-  foreach(var card in page.Items){var projection=await Present(card,administrative,ct);if(projection!=null)visible.Add(projection);}
+  using var gate=new SemaphoreSlim(4);
+  var projections=await Task.WhenAll(page.Items.Select(async card=>{await gate.WaitAsync(ct);try{ct.ThrowIfCancellationRequested();return await Present(card,administrative,ct);}finally{gate.Release();}}));
+  visible.AddRange(projections.Where(p=>p!=null).Select(p=>(object)p!));
   return Ok(new{Items=visible,HasMore=start+limit<page.Total,Start=start,Limit=limit});
  }
  [HttpPost("requests")]public async Task<IActionResult> Create(CreateBody body,CancellationToken ct){if(!Enum.TryParse<MediaKind>(body.Kind,out var kind)||!Enum.IsDefined(kind))return BadRequest();var selection=new Selection(kind,body.TmdbId,"pending",body.Season,body.Episode);try{selection.Validate();}catch(ArgumentException){return BadRequest();}var item=await metadata.Resolve(Owner,body.Kind,body.TmdbId,ct);if(item==null)return NotFound();if(body.Kind=="Movie"||body.Episode.HasValue){var presence=catalog.Find(Owner,body.Kind,item.ProviderIds,body.Season,body.Episode);if(presence.Obtained)return Conflict(new{Error="already_obtained",Catalog=presence});}selection=selection with{Title=item.Name};var existing=store.FindSelection(selection);var settings=Plugin.Instance?.Configuration??new Configuration();
@@ -41,8 +65,7 @@ var existed=store.FindSelection(selection)!=null;var card=store.Create(Owner,sel
  Task<RequestView?> Present(RequestCard card,bool administrative,CancellationToken ct)
  {
   var key=(card.Id,administrative);
-  if(!presentations.TryGetValue(key,out var task))presentations[key]=task=PresentCurrent(card,administrative,ct);
-  return task;
+  return presentations.GetOrAdd(key,_=>new Lazy<Task<RequestView?>>(()=>PresentCurrent(card,administrative,ct),LazyThreadSafetyMode.ExecutionAndPublication)).Value;
  }
  async Task<RequestView?> PresentCurrent(RequestCard card,bool administrative,CancellationToken ct)
  {

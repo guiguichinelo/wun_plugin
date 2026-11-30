@@ -239,3 +239,7 @@ body.wun-surface-active .wun>nav{border-bottom:0;margin-bottom:0;gap:1.8em}
 .wun-release-badge{display:inline-flex;align-items:center;gap:.35em;max-width:100%;box-sizing:border-box;padding:.25em .65em;border:1px solid currentColor;border-radius:1em;font-size:.8em;line-height:1.4;color:inherit;margin:.4em 0;vertical-align:middle}.wun-release-badge .material-icons{font-size:1.15em;flex-shrink:0}
 
 .wun-release-badge{width:fit-content;justify-self:start;align-self:flex-start}
+
+.wun .wun-field[hidden]{display:none!important}
+.wun .wun-request-scopes{font-size:.9em;line-height:1.5;color:inherit;opacity:.85;overflow-wrap:anywhere}
+.wun .wun-request-scopes p{margin:.35em 0}

@@ -8,13 +8,16 @@ using MediaBrowser.Model.Providers;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
 using System.Collections.Concurrent;
+using Wun.Core;
 namespace Jellyfin.Plugin.Wun;
+public sealed record RequestScopeView(long Id,int? Season,int? Episode,Decision Decision,int SupportCount,bool Supporting);
 public sealed record SearchCard(string Kind,string TmdbId,string Title,int? Year,string? ImageUrl=null,string? ImdbId=null,string[]? Genres=null,float? Rating=null,CatalogPresence? Catalog=null,bool IsAnime=false,string? BackdropUrl=null)
 {
  public ReleaseView? Release {get;init;}
  public long? RequestId {get;init;}
  public int SupportCount {get;init;}
  public bool Supporting {get;init;}
+ public RequestScopeView[] Requests {get;init;}=[];
 }
 public sealed record SearchFilters(int? YearFrom=null,int? YearTo=null,string? Genres=null,double? MinRating=null,string Obtained="any");
 public interface IMetadataAccess { Task<SearchCard[]> Search(Guid user,string query,string kind,CancellationToken ct,SearchFilters? filters=null); Task<BaseItem?> Resolve(Guid userId,string kind,string id,CancellationToken ct); Task<string?> Poster(Guid user,string kind,string id,CancellationToken ct)=>Task.FromResult<string?>(null); }

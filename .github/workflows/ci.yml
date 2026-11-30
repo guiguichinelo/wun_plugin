@@ -30,6 +30,7 @@ jobs:
       - run: python tests/config_smoke.py
       - run: python tests/header_smoke.py
       - run: python tests/details_smoke.py
+      - run: python tests/request_scopes_smoke.py
       - run: python tests/release_badges_smoke.py
       - run: python tests/page_loader_smoke.py
       - run: python tests/locales_smoke.py

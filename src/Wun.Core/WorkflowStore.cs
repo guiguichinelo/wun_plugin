@@ -11,6 +11,17 @@ public sealed record WorkflowNotification(long Id, long RequestId, string Event,
 
 public sealed partial class RequestStore
 {
+    public RequestCard[] ForTitle(MediaKind kind, string tmdbId)
+    {
+        new Selection(kind, tmdbId, "lookup").Validate();
+        using var connection = Open();
+        using var command = Command(connection, $"SELECT {Columns} FROM requests WHERE kind=$0 AND tmdb=$1 ORDER BY id", (int)kind, tmdbId);
+        using var rows = command.ExecuteReader();
+        var result = new List<RequestCard>();
+        while (rows.Read()) result.Add(ReadCard(rows));
+        return result.ToArray();
+    }
+
     public RequestCard? FindSelection(Selection selection)
     {
         using var connection = Open();
@@ -36,6 +47,7 @@ public sealed partial class RequestStore
                 request INTEGER NOT NULL REFERENCES requests(id), user TEXT NOT NULL, created TEXT,
                 PRIMARY KEY(request,user));
             CREATE INDEX IF NOT EXISTS supporters_user ON supporters(user,request);
+            CREATE INDEX IF NOT EXISTS requests_title ON requests(kind,tmdb);
             """);
         // Legacy followers represent existing interest, never proof of original authorship.
         if (previousVersion < 2)

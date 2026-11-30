@@ -18,6 +18,7 @@ with sync_playwright() as playwright:
             ajax:async req=>{calls.push(req);let path=req.url;
               if(path.endsWith('/me'))return {Administrator:admin};
               if(path.includes('/search?'))return [{Kind:'Movie',TmdbId:'42',Title:'<img src=x onerror=alert(1)>',Year:2020}];
+              if(req.type==='POST'&&path.endsWith('/requests'))return {Id:2,Selection:JSON.parse(req.data),Decision:0,SupportCount:1,Supporting:true,ExistingRequest:false};
               if(path.includes('/history'))return [];
               if(/\/admin\/requests\/1$/.test(path))return {Id:1,Selection:{Kind:'Series',TmdbId:'42',Title:'Fixture series'},Decision:0,Monitor:true,Revision:1};
               if(path.includes('/notifications'))return [];
@@ -51,6 +52,7 @@ with sync_playwright() as playwright:
         page.get_by_role('button', name='Solicitar', exact=True).click()
         page.locator('dialog').get_by_role('button', name='Salvar').click()
         page.wait_for_function("calls.some(x=>x.type==='POST'&&x.url.endsWith('/requests'))")
+        page.locator('dialog').wait_for(state='detached')
         if administrator:
             page.get_by_role('button', name='Solicitações gerais', exact=True).click()
             page.locator('article').get_by_role('button', name='Aprovar', exact=True).click()
